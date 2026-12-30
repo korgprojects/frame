@@ -107,7 +107,7 @@ function add(){
  return '<h1>Добавить фильм</h1><input class="search-field" id="addSearch" placeholder="Поиск по названию" autocomplete="off" value="'+esc(ui.addQuery)+'"><p class="muted small">Демонстрационный каталог. Подключение полного поиска TMDB — следующий этап.</p><div id="addResults">'+found.map(m=>'<button class="result-row" data-pick="'+m.id+'">'+photo(m)+'<span class="grow"><strong>'+esc(m.title)+'</strong><span class="muted small" style="display:block">'+m.year+' · '+esc(m.genres.join(", "))+'</span><span class="muted small">IMDb (демо): '+m.imdb+'</span></span>'+svg("right")+'</button>').join("")+'</div>';
 }
 function render(){
- root.innerHTML='<header class="top"><div class="brand">frame.</div><div class="eyebrow">ЛИЧНЫЙ КИНОАРХИВ</div></header><main id="main">'+(ui.tab==="diary"?diary():ui.tab==="collection"?shelf():ui.tab==="archive"?(ui.folder?shelf():archiveFolders()):add())+'</main><nav class="nav" aria-label="Разделы">'+[["diary","calendar","Дневник"],["collection","disc","Коллекция"],["add","plus","Добавить"],["archive","folder","Архив"]].map(([key,icon,label])=>'<button class="'+(ui.tab===key?"active":"")+'" data-tab="'+key+'" title="'+label+'" aria-label="'+label+'">'+(key==="add"?'<span class="add-icon">'+svg(icon)+'</span>':svg(icon))+'</button>').join("")+'</nav>';
+ root.innerHTML='<header class="top"><div class="brand">frame.</div><div class="eyebrow">ЛИЧНЫЙ КИНОАРХИВ</div></header><main id="main">'+(ui.tab==="diary"?diary():ui.tab==="collection"?shelf():ui.tab==="archive"?(ui.folder?shelf():archiveFolders()):ui.tab==="detail"?showCase(byId(ui.id)):add())+'</main><nav class="nav" aria-label="Разделы">'+[["diary","calendar","Дневник"],["collection","disc","Коллекция"],["add","plus","Добавить"],["archive","folder","Архив"]].map(([key,icon,label])=>'<button class="'+(ui.tab===key?"active":"")+'" data-tab="'+key+'" title="'+label+'" aria-label="'+label+'">'+(key==="add"?'<span class="add-icon">'+svg(icon)+'</span>':svg(icon))+'</button>').join("")+'</nav>';
  centerShelf(false);
 }
 function centerShelf(smooth){const shelf=document.querySelector("#shelf"),item=shelf?.querySelector(".selected");if(shelf&&item)shelf.scrollTo({left:item.offsetLeft-shelf.offsetLeft+item.offsetWidth/2-shelf.clientWidth/2,behavior:smooth?"smooth":"instant"})}
@@ -123,7 +123,7 @@ root.addEventListener("click",event=>{
  if(d.date){ui.date=d.date;render();return}
  if(d.film){ui.id=d.film;ui.activeView=Number(d.view)||null;ui.tab="collection";ui.open=true;render();return}
  if(d.dvd){if(ui.id===d.dvd){ui.open=true;render()}else select(d.dvd);return}
- if(d.pick){ui.id=d.pick;ui.open=true;ui.tab="archive";ui.folder="Хочу посмотреть";ui.mode="collections";resetSearch();ui.open=true;render();return}
+ if(d.pick){ui.id=d.pick;ui.tab="detail";ui.folder=null;resetSearch();ui.open=true;render();return}
  if(d.folder){ui.folder=d.folder;ui.id=null;resetSearch();render();return}
  if(d.mode){ui.mode=d.mode;render();return}
  if(d.assign){let e=entry(ui.id);if(e){e.folders=e.folders||[];e.folders=e.folders.includes(d.assign)?e.folders.filter(x=>x!==d.assign):[...e.folders,d.assign];save();render()}return}
