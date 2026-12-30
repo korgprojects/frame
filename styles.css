@@ -67,3 +67,8 @@ textarea{display:block;min-width:0;max-width:100%;resize:vertical}
 .detail-nav button{grid-column:3;justify-self:end;min-height:44px;padding:0 4px;background:none;border:0;font-size:15px;font-weight:600}
 .detail-screen main{padding-top:8px;padding-bottom:24px}
 .detail-screen .film-detail{margin-top:0}
+
+/* Native horizontal momentum; selection settles in JavaScript. */
+.shelf{position:relative;scroll-snap-type:none;overflow-anchor:none;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch;user-select:none;-webkit-user-select:none}
+.dvd{scroll-snap-align:none;flex-shrink:0;will-change:transform;transition:flex-basis .55s var(--ease),height .55s var(--ease),transform .55s var(--ease)}
+.dvd img{-webkit-user-drag:none;pointer-events:none}
