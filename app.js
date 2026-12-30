@@ -76,7 +76,7 @@ function diary(){
   cells+='<button class="day '+(ui.date===date?"current":"")+'" data-date="'+date+'" aria-label="'+d+' '+months[ui.month]+', '+items.length+' просмотров">'+(items.length?photo(items[0].movie):"")+'<span class="num">'+d+'</span>'+(items.length>1?'<span class="more">+'+(items.length-1)+'</span>':"")+'</button>';
  }
  const dateViews=viewsOn(ui.date);
- return '<h1>Дневник</h1><div class="toolbar"><div><h2>'+months[ui.month]+'</h2><span class="muted small">'+ui.year+'</span></div><div class="actions">'+round("left","month-prev","Предыдущий месяц")+round("right","month-next","Следующий месяц")+'</div></div><div class="calendar">'+["ПН","ВТ","СР","ЧТ","ПТ","СБ","ВС"].map(w=>'<div class="week">'+w+'</div>').join("")+cells+'</div><section class="history"><div class="history-top"><strong>'+ui.date.split("-").reverse().join(".")+'</strong><span class="muted small">'+dateViews.length+' просмотров</span></div>'+(dateViews.length?dateViews.map(({movie,view})=>'<button class="history-item" data-film="'+movie.id+'" data-view="'+view.created+'">'+photo(movie)+'<span class="grow"><strong class="line">'+esc(movie.title)+'</strong><span class="muted small" style="display:block">'+movie.year+' · '+esc(movie.genres.join(", "))+'</span><span class="small">★ '+view.rating+'/10</span></span>'+svg("right")+'</button>').join(""):'<p class="muted small">Пока нет просмотров за этот день.</p><button class="secondary" data-tab="add">Добавить фильм</button>')+'</section>';
+ return '<h1>Дневник</h1><div class="toolbar"><div><h2>'+months[ui.month]+'</h2><span class="muted small">'+ui.year+'</span></div><div class="actions">'+round("left","month-prev","Предыдущий месяц")+round("right","month-next","Следующий месяц")+'</div></div><div class="calendar">'+["ПН","ВТ","СР","ЧТ","ПТ","СБ","ВС"].map(w=>'<div class="week">'+w+'</div>').join("")+cells+'</div><section class="history"><div class="history-top"><strong>'+ui.date.split("-").reverse().join(".")+'</strong><span class="muted small">'+dateViews.length+' просмотров</span></div>'+(dateViews.length?dateViews.map(({movie,view})=>'<button class="history-item" data-film="'+movie.id+'" data-view="'+view.created+'">'+photo(movie)+'<span class="grow"><strong class="line">'+esc(movie.title)+'</strong><span class="muted small" style="display:block">'+movie.year+' · '+esc(movie.genres.join(", "))+'</span><span class="small">★ '+view.rating+'/10</span></span>'+svg("right")+'</button>').join(""):'<p class="muted small">Пока нет просмотров за этот день.</p><button class="secondary" data-action="add-day">Добавить фильм</button>')+'</section>';
 }
 function archiveFolders(){
  const groups=ui.mode==="genres"?[...new Set(planned().flatMap(m=>m.genres))].sort((a,b)=>a.localeCompare(b,"ru")):state.folders;
@@ -140,7 +140,7 @@ function centerShelf(smooth){const shelf=document.querySelector("#shelf"),item=s
 function select(id){const m=byId(id);if(!m)return;ui.id=id;ui.open=false;ui.activeView=null;const shelf=document.querySelector("#shelf");if(!shelf){render();return}cancelAnimationFrame(shelfFrame);shelf._program=true;shelf.querySelectorAll(".dvd").forEach(el=>el.classList.toggle("selected",el.dataset.dvd===id));const title=shelf.nextElementSibling,meta=title?.nextElementSibling,score=meta?.nextElementSibling;if(title)title.textContent=m.title;if(meta)meta.textContent=m.original+" · "+m.year;const v=entry(id)?.views?.at(-1);if(score)score.textContent=v?"★ "+v.rating+"/10":"В планах";const from=shelf.scrollLeft,t0=performance.now(),duration=matchMedia("(prefers-reduced-motion: reduce)").matches?0:560;function tick(now){if(!shelf.isConnected)return;const item=shelf.querySelector(".selected");if(!item)return;const p=duration?Math.min(1,(now-t0)/duration):1;const target=item.offsetLeft+item.offsetWidth/2-shelf.clientWidth/2;shelf.scrollLeft=from+(target-from)*(1-Math.pow(1-p,3));if(p<1)shelfFrame=requestAnimationFrame(tick);else{centerShelf(false);setTimeout(()=>{shelf._program=false},120)}}shelfFrame=requestAnimationFrame(tick)}
 function bindShelf(){const shelf=document.querySelector("#shelf");if(!shelf)return;let timer,drag=false,x=0; shelf.addEventListener("pointerdown",e=>{cancelAnimationFrame(shelfFrame);shelf._program=false;drag=false;x=e.clientX;clearTimeout(timer)});shelf.addEventListener("pointermove",e=>{if(Math.abs(e.clientX-x)>8)drag=true});shelf.addEventListener("scroll",()=>{clearTimeout(timer);if(shelf._program)return;timer=setTimeout(()=>{if(!shelf.isConnected||shelf._program)return;const center=shelf.scrollLeft+shelf.clientWidth/2;const items=[...shelf.querySelectorAll(".dvd")];const nearest=items.reduce((best,el)=>!best||Math.abs(el.offsetLeft+el.offsetWidth/2-center)<Math.abs(best.offsetLeft+best.offsetWidth/2-center)?el:best,null);if(nearest&&nearest.dataset.dvd!==ui.id)select(nearest.dataset.dvd);else centerShelf(true)},150)},{passive:true});shelf.addEventListener("click",e=>{if(drag){e.stopPropagation();e.preventDefault();drag=false}},true)}
 
-let detailReturn=null;const tabStates={};
+let diaryAddDate=null;let detailReturn=null;const tabStates={};
 function openDetail(id,view=null){clearTimeout(searchTimer);detailReturn={...ui,scroll:window.scrollY,historyScroll:document.querySelector(".history")?.scrollTop||0};ui.id=id;ui.activeView=view;ui.open=true;render();window.scrollTo(0,0)}
 function closeDetail(){const prev=detailReturn;detailReturn=null;if(prev){Object.assign(ui,prev);ui.open=false;render();if(ui.tab==="add"&&ui.addQuery)searchRemote(ui.addQuery);window.scrollTo(0,prev.scroll);const h=document.querySelector(".history");if(h)h.scrollTop=prev.historyScroll}else{ui.open=false;ui.activeView=null;render();window.scrollTo(0,0)}}
 function goTab(tab){if(tab===ui.tab&&!ui.open)return;tabStates[ui.tab]={...ui,open:false};if(tabStates[tab]){Object.assign(ui,tabStates[tab]);render();if(tab==="add"&&ui.addQuery)searchRemote(ui.addQuery);window.scrollTo(0,0);return}ui.tab=tab;ui.folder=null;ui.open=false;ui.id=null;ui.query="";ui.searchOpen=false;ui.filterOpen=false;ui.genre="";ui.sort="default";render();if(tab==="add"&&ui.addQuery)searchRemote(ui.addQuery);window.scrollTo(0,0)}
@@ -150,11 +150,11 @@ function resetSearch(){ui.query="";ui.searchOpen=false;ui.filterOpen=false;ui.ge
 let searchTimer;
 root.addEventListener("click",event=>{
  const button=event.target.closest("button");if(!button)return;haptic();const d=button.dataset;
- if(d.tab){goTab(d.tab);return}
+ if(d.tab){diaryAddDate=null;goTab(d.tab);return}
  if(d.date){ui.date=d.date;render();return}
  if(d.film){openDetail(d.film,Number(d.view)||null);return}
  if(d.dvd){if(ui.id===d.dvd){openDetail(d.dvd)}else select(d.dvd);return}
- if(d.pick){openDetail(d.pick);return}
+ if(d.pick){openDetail(d.pick);if(diaryAddDate&&ui.tab==="add"){const date=diaryAddDate;diaryAddDate=null;addWatch(d.pick,date);if(detailReturn){detailReturn.tab="diary";detailReturn.date=date;detailReturn.open=false;detailReturn.scroll=0}}return}
  if(d.folder){ui.folder=d.folder;ui.id=null;resetSearch();render();return}
  if(d.mode){ui.mode=d.mode;render();return}
  if(d.assign){let e=entry(ui.id);if(e){e.folders=e.folders||[];e.folders=e.folders.includes(d.assign)?e.folders.filter(x=>x!==d.assign):[...e.folders,d.assign];save();render()}return}
@@ -168,6 +168,7 @@ root.addEventListener("click",event=>{
  case "open-case":openDetail(ui.id);return;
  case "close-case":closeDetail();return;
  case "shelf-prev":case "shelf-next":{const a=shelfItems(),i=a.findIndex(x=>x.id===ui.id),step=d.action==="shelf-next"?1:-1;select(a[(i+step+a.length)%a.length].id);return}
+ case "add-day":diaryAddDate=ui.date;goTab("add");return;
  case "watch":addWatch(ui.id,document.querySelector("#newDate")?.value||today());return;
  case "rewatch":addWatch(ui.id,today());return;
  case "plan":addPlan(ui.id);return;
