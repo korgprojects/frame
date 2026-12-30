@@ -1,0 +1,176 @@
+(function(){
+"use strict";
+const tg=window.Telegram&&window.Telegram.WebApp;
+if(tg){try{tg.ready();tg.expand();tg.setHeaderColor("#09090b");tg.setBackgroundColor("#09090b")}catch(e){}}
+const catalog=window.FRAME_CATALOG||[];
+const byId=id=>catalog.find(m=>m.id===id);
+const root=document.getElementById("app");
+const imgBase="https://image.tmdb.org/t/p/w500";
+const icons={
+calendar:'<rect x="3" y="5" width="18" height="16" rx="4"/><path d="M7 3v4M17 3v4M3 10h18M8 14h1M12 14h1M16 14h1M8 17h1M12 17h1"/>',
+disc:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="M5 10a7 7 0 0 1 5-5m4 14a7 7 0 0 0 5-5"/>',
+plus:'<path d="M12 5v14M5 12h14"/>',
+folder:'<path d="M3 7V5a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v11a2 2 0 0 1-2-2z"/>',
+search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
+filter:'<path d="M4 7h16M7 12h10M10 17h4"/>',
+left:'<path d="m14 5-7 7 7 7"/>',
+right:'<path d="m10 5 7 7-7 7"/>',
+close:'<path d="m6 6 12 12M18 6 6 18"/>'
+};
+const svg=n=>'<svg aria-hidden="true" viewBox="0 0 24 24">'+(icons[n]||"")+'</svg>';
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+const photo=m=>'<img loading="lazy" src="'+imgBase+esc(m.poster)+'" alt="'+esc(m.title)+'" onerror="this.style.opacity=0">';
+const months=["Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"];
+const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+let state={entries:[],folders:["Хочу посмотреть"]};
+const ui={tab:"diary",month:new Date().getMonth(),year:new Date().getFullYear(),date:today(),id:null,open:false,folder:null,mode:"collections",searchOpen:false,filterOpen:false,query:"",genre:"",sort:"default",addQuery:""};
+const telegramStore=!!(tg&&tg.initData&&tg.CloudStorage&&typeof tg.CloudStorage.getItem==="function");
+let savedQueue=Promise.resolve(),toastTimer;
+function notify(msg){let e=document.querySelector(".toast");if(!e){e=document.createElement("div");e.className="toast";document.body.appendChild(e)}e.textContent=msg;clearTimeout(toastTimer);toastTimer=setTimeout(()=>e.remove(),3000)}
+const get=(key)=>new Promise((resolve,reject)=>tg.CloudStorage.getItem(key,(err,value)=>err?reject(err):resolve(value)));
+const set=(key,value)=>new Promise((resolve,reject)=>tg.CloudStorage.setItem(key,value,err=>err?reject(err):resolve()));
+async function load(){
+ try{
+  if(telegramStore){
+   const bank=(await get("frame_active_bank"))||"a";
+   const n=Number((await get("frame_"+bank+"_count"))||0);
+   if(n<0||n>500)throw Error("Некорректный архив");
+   if(n){let text="";for(let i=0;i<n;i++)text+=await get("frame_"+bank+"_"+i);state=JSON.parse(decodeURIComponent(text))}
+  }else{
+   const json=localStorage.getItem("frame_state_v2");if(json)state=JSON.parse(json);
+  }
+  if(!Array.isArray(state.entries))state.entries=[];
+  if(!Array.isArray(state.folders))state.folders=["Хочу посмотреть"];
+ }catch(err){console.error("Storage read",err);notify("Не удалось загрузить сохранённые данные")}
+ render();
+}
+async function persist(snapshot){
+ const json=JSON.stringify(snapshot);
+ if(!telegramStore){localStorage.setItem("frame_state_v2",json);return}
+ // Alternate banks: commit pointer only after all chunks were written.
+ const encoded=encodeURIComponent(json);
+ const active=(await get("frame_active_bank"))||"a",bank=active==="a"?"b":"a";
+ const chunks=encoded.match(/.{1,2800}/g)||[""];
+ if(chunks.length>500)throw Error("Превышен лимит хранения");
+ for(let i=0;i<chunks.length;i++)await set("frame_"+bank+"_"+i,chunks[i]);
+ await set("frame_"+bank+"_count",String(chunks.length));
+ await set("frame_active_bank",bank);
+}
+function save(){const snapshot=JSON.parse(JSON.stringify(state));savedQueue=savedQueue.catch(()=>{}).then(()=>persist(snapshot)).catch(e=>{console.error("Storage write",e);notify("Не получилось сохранить — проверь Telegram")});return savedQueue}
+const entry=id=>state.entries.find(e=>e.id===id);
+const viewed=e=>!!(e&&e.views&&e.views.length);
+const watched=()=>state.entries.filter(viewed).map(e=>byId(e.id)).filter(Boolean);
+const planned=()=>state.entries.filter(e=>e.planned&&!viewed(e)).map(e=>byId(e.id)).filter(Boolean);
+const viewsOn=date=>state.entries.flatMap(e=>(e.views||[]).filter(v=>v.date===date).map(v=>({movie:byId(e.id),view:v}))).filter(x=>x.movie).sort((a,b)=>(a.view.created||0)-(b.view.created||0));
+function haptic(){try{tg&&tg.HapticFeedback&&tg.HapticFeedback.selectionChanged()}catch(e){}}
+function monthMove(delta){ui.month+=delta;if(ui.month>11){ui.month=0;ui.year++}if(ui.month<0){ui.month=11;ui.year--}ui.date=ui.year+"-"+String(ui.month+1).padStart(2,"0")+"-01"}
+function round(name,action,label){return '<button class="round" data-action="'+action+'" aria-label="'+esc(label||action)+'">'+svg(name)+'</button>'}
+function diary(){
+ const first=(new Date(ui.year,ui.month,1).getDay()+6)%7;
+ const count=new Date(ui.year,ui.month+1,0).getDate();
+ let cells='<span></span>'.repeat(first);
+ for(let d=1;d<=count;d++){
+  const date=ui.year+"-"+String(ui.month+1).padStart(2,"0")+"-"+String(d).padStart(2,"0"),items=viewsOn(date);
+  cells+='<button class="day '+(ui.date===date?"current":"")+'" data-date="'+date+'" aria-label="'+d+' '+months[ui.month]+', '+items.length+' просмотров">'+(items.length?photo(items[0].movie):"")+'<span class="num">'+d+'</span>'+(items.length>1?'<span class="more">+'+(items.length-1)+'</span>':"")+'</button>';
+ }
+ const dateViews=viewsOn(ui.date);
+ return '<h1>Дневник</h1><div class="toolbar"><div><h2>'+months[ui.month]+'</h2><span class="muted small">'+ui.year+'</span></div><div class="actions">'+round("left","month-prev","Предыдущий месяц")+round("right","month-next","Следующий месяц")+'</div></div><div class="calendar">'+["ПН","ВТ","СР","ЧТ","ПТ","СБ","ВС"].map(w=>'<div class="week">'+w+'</div>').join("")+cells+'</div><section class="history"><div class="history-top"><strong>'+ui.date.split("-").reverse().join(".")+'</strong><span class="muted small">'+dateViews.length+' просмотров</span></div>'+(dateViews.length?dateViews.map(({movie,view})=>'<button class="history-item" data-film="'+movie.id+'" data-view="'+view.created+'">'+photo(movie)+'<span class="grow"><strong class="line">'+esc(movie.title)+'</strong><span class="muted small" style="display:block">'+movie.year+' · '+esc(movie.genres.join(", "))+'</span><span class="small">★ '+view.rating+'/10</span></span>'+svg("right")+'</button>').join(""):'<p class="muted small">Пока нет просмотров за этот день.</p><button class="secondary" data-tab="add">Добавить фильм</button>')+'</section>';
+}
+function archiveFolders(){
+ const groups=ui.mode==="genres"?[...new Set(planned().flatMap(m=>m.genres))].sort((a,b)=>a.localeCompare(b,"ru")):state.folders;
+ const colors=["#e5e5ea","#b8c5d2","#d7c8b7","#c4cec4","#d4c0c5","#b4c6c4"];
+ return '<h1>Архив</h1><div class="toggle"><button class="'+(ui.mode==="collections"?"active":"")+'" data-mode="collections">Подборки</button><button class="'+(ui.mode==="genres"?"active":"")+'" data-mode="genres">Жанры</button></div>'+(groups.length?groups.map((g,i)=>{const c=colors[i%colors.length];const n=planned().filter(m=>ui.mode==="genres"?m.genres.includes(g):g==="Хочу посмотреть"||(entry(m.id).folders||[]).includes(g)).length;return '<button class="folder" data-folder="'+esc(g)+'"><span class="folder-body" style="background:'+c+'"></span><span class="folder-tab" style="left:'+(i%3*13)+'%;background:'+c+'">'+esc(g)+'</span><span class="folder-count">'+n+' фильмов</span></button>'}).join("")+'<div class="drawer"></div>':'<div class="empty">Папок пока нет. Добавь фильм в планы.</div>')+(ui.mode==="collections"?'<div class="panel"><label class="field-label" for="folderName">Новая подборка</label><input id="folderName" class="search-field" placeholder="Например, Кино на вечер"><button class="secondary" data-action="create-folder" style="margin-top:10px">Создать папку</button></div>':"");
+}
+function shelfItems(){let a=ui.tab==="collection"?watched():planned().filter(m=>ui.mode==="genres"?m.genres.includes(ui.folder):ui.folder==="Хочу посмотреть"||(entry(m.id).folders||[]).includes(ui.folder));if(ui.genre)a=a.filter(m=>m.genres.includes(ui.genre));if(ui.sort==="title")a.sort((x,y)=>x.title.localeCompare(y.title,"ru"));if(ui.sort==="year")a.sort((x,y)=>y.year-x.year);if(ui.sort==="rating")a.sort((x,y)=>{const ex=entry(x.id),ey=entry(y.id);return ((ey.views||[]).at(-1)?.rating||Number(y.imdb))-((ex.views||[]).at(-1)?.rating||Number(x.imdb))});return a}
+function showCase(movie){
+ const e=entry(movie.id),v=ui.activeView?e?.views?.find(x=>x.created===ui.activeView):e?.views?.at(-1);
+ const dvd='<div class="disc" style="background-color:'+esc(movie.color)+';background-image:url('+imgBase+esc(movie.backdrop||movie.poster)+')"></div>';
+ return '<div class="case"><div class="case-leaf"><span class="eyebrow">'+movie.year+' · DVD</span><h3>'+esc(movie.original.toUpperCase())+'</h3><span class="eyebrow">IMDb (демо)</span><div class="imdb">'+esc(movie.imdb)+'<span class="muted small"> / 10</span></div><p>'+esc(movie.genres.join(" · "))+'</p><p>'+esc(movie.description)+'</p><span class="eyebrow" style="margin-top:auto">FRAME. / FILM ARCHIVE</span></div><div class="hinge"></div><div class="case-tray">'+dvd+'</div></div><div class="movie-title">'+esc(movie.title)+'</div><p class="center muted small">'+esc(movie.original)+' · '+movie.year+'</p><button class="secondary" data-action="close-case">Закрыть упаковку</button>'+(v?'<div class="panel"><div class="toolbar"><div><span class="field-label">МОЯ ОЦЕНКА</span><strong style="font-size:30px" id="scoreValue">'+v.rating+'</strong><span class="muted"> / 10</span></div><button class="subtle-button" data-action="rewatch">+ Повторный просмотр</button></div><input class="rating" type="range" min="1" max="10" value="'+v.rating+'" id="rating" aria-label="Личная оценка"><label class="field-label" for="viewDate">Дата просмотра</label><input type="date" id="viewDate" value="'+esc(v.date)+'"><label class="field-label" for="note">Заметки</label><textarea id="note" rows="3" placeholder="Что запомнилось?">'+esc(v.note||"")+'</textarea><button class="subtle-button muted" data-action="remove-view">Удалить этот просмотр</button></div>':'<div class="panel"><label class="field-label" for="newDate">Дата просмотра</label><input id="newDate" type="date" value="'+today()+'"><button class="primary" data-action="watch" style="margin-top:12px">✓ Отметить просмотренным</button><button class="secondary" data-action="plan" style="margin-top:9px">'+(e?.planned?"Убрать из планов":"Добавить в планы")+'</button></div>')+(e&&e.planned&&state.folders.length>1?'<div class="panel"><div class="muted small">Подборки</div>'+state.folders.filter(x=>x!=="Хочу посмотреть").map(x=>'<button class="chip '+((e.folders||[]).includes(x)?"on":"")+'" data-assign="'+esc(x)+'">'+esc(x)+'</button>').join("")+'</div>':"");
+}
+function shelf(){
+ const items=shelfItems();
+ if(items.length&&!items.some(m=>m.id===ui.id))ui.id=items[0].id;
+ const m=byId(ui.id);
+ const heading=ui.tab==="collection"?"Коллекция":ui.folder;
+ let content='<div class="toolbar">'+(ui.tab==="archive"?round("left","folder-back","К папкам"):"")+'<h2 class="grow">'+esc(heading)+'</h2><div class="actions">'+round("search","search-toggle","Поиск")+round("filter","filter-toggle","Фильтр")+'</div></div>';
+ if(ui.searchOpen)content+='<input class="search-field" id="shelfSearch" placeholder="Найти диск на полке..." autocomplete="off" value="'+esc(ui.query)+'"><div class="hint" id="shelfHint"></div>';
+ if(ui.filterOpen)content+='<div class="filters"><select id="genreFilter"><option value="">Все жанры</option>'+[...new Set(items.flatMap(x=>x.genres))].sort().map(g=>'<option '+(ui.genre===g?"selected":"")+'>'+esc(g)+'</option>').join("")+'</select><select id="sortFilter"><option value="default">По умолчанию</option><option value="title" '+(ui.sort==="title"?"selected":"")+'>По названию</option><option value="year" '+(ui.sort==="year"?"selected":"")+'>По году</option><option value="rating" '+(ui.sort==="rating"?"selected":"")+'>По оценке</option></select></div>';
+ content+='<p class="muted small">'+items.length+' DVD · '+(ui.tab==="collection"?"Просмотрено":"В планах")+'</p>';
+ if(!items.length)return content+'<div class="empty">Здесь пока нет фильмов.</div><button class="primary" data-tab="add">Найти фильм</button>';
+ if(ui.open&&m)return content+showCase(m);
+ content+='<div class="shelf" id="shelf">'+items.map(movie=>'<button class="dvd '+(movie.id===ui.id?"selected":"")+'" data-dvd="'+movie.id+'" aria-label="'+esc(movie.title)+'"><span class="spine" style="background:'+esc(movie.color)+'"><strong>'+esc(movie.original.toUpperCase())+'</strong></span><span class="cover">'+photo(movie)+'<span class="cover-label">DVD VIDEO · '+movie.year+'</span></span></button>').join("")+'</div>';
+ if(m){const e=entry(m.id),v=e?.views?.at(-1);content+='<div class="movie-title">'+esc(m.title)+'</div><div class="center muted small">'+esc(m.original)+' · '+m.year+'</div><p class="center small">'+(v?"★ "+v.rating+"/10":"В планах")+'</p><div class="shelf-nav">'+round("left","shelf-prev","Предыдущий диск")+'<button class="subtle-button" data-action="open-case">Открыть DVD</button>'+round("right","shelf-next","Следующий диск")+'</div>'}
+ return content;
+}
+function add(){
+ const found=catalog.filter(m=>(m.title+" "+m.original).toLowerCase().includes(ui.addQuery.toLowerCase()));
+ return '<h1>Добавить фильм</h1><input class="search-field" id="addSearch" placeholder="Поиск по названию" autocomplete="off" value="'+esc(ui.addQuery)+'"><p class="muted small">Демонстрационный каталог. Подключение полного поиска TMDB — следующий этап.</p><div id="addResults">'+found.map(m=>'<button class="result-row" data-pick="'+m.id+'">'+photo(m)+'<span class="grow"><strong>'+esc(m.title)+'</strong><span class="muted small" style="display:block">'+m.year+' · '+esc(m.genres.join(", "))+'</span><span class="muted small">IMDb (демо): '+m.imdb+'</span></span>'+svg("right")+'</button>').join("")+'</div>';
+}
+function render(){
+ root.innerHTML='<header class="top"><div class="brand">frame.</div><div class="eyebrow">ЛИЧНЫЙ КИНОАРХИВ</div></header><main id="main">'+(ui.tab==="diary"?diary():ui.tab==="collection"?shelf():ui.tab==="archive"?(ui.folder?shelf():archiveFolders()):add())+'</main><nav class="nav" aria-label="Разделы">'+[["diary","calendar","Дневник"],["collection","disc","Коллекция"],["add","plus","Добавить"],["archive","folder","Архив"]].map(([key,icon,label])=>'<button class="'+(ui.tab===key?"active":"")+'" data-tab="'+key+'" title="'+label+'" aria-label="'+label+'">'+(key==="add"?'<span class="add-icon">'+svg(icon)+'</span>':svg(icon))+'</button>').join("")+'</nav>';
+ centerShelf(false);
+}
+function centerShelf(smooth){const shelf=document.querySelector("#shelf"),item=shelf?.querySelector(".selected");if(shelf&&item)shelf.scrollTo({left:item.offsetLeft-shelf.offsetLeft+item.offsetWidth/2-shelf.clientWidth/2,behavior:smooth?"smooth":"instant"})}
+function select(id){ui.id=id;ui.open=false;ui.activeView=null;const shelf=document.querySelector("#shelf");if(shelf){shelf.querySelectorAll(".dvd").forEach(el=>el.classList.toggle("selected",el.dataset.dvd===id));centerShelf(true);setTimeout(()=>{if(ui.id===id&&!ui.open)render()},550)}else render()}
+function goTab(tab){ui.tab=tab;ui.folder=null;ui.open=false;ui.id=null;ui.query="";ui.searchOpen=false;ui.filterOpen=false;ui.genre="";ui.sort="default";render()}
+function addWatch(id,date){if(!/^\d{4}-\d{2}-\d{2}$/.test(date||"")){notify("Выбери дату просмотра");return}let e=entry(id);if(!e){e={id,views:[],planned:false,folders:[]};state.entries.push(e)}e.views.push({date,rating:8,note:"",created:Date.now()+Math.random()});e.planned=false;ui.tab="collection";ui.id=id;ui.activeView=e.views.at(-1).created;ui.open=true;ui.folder=null;save();render();notify("Фильм добавлен в коллекцию")}
+function addPlan(id){let e=entry(id);if(!e){e={id,views:[],planned:true,folders:[]};state.entries.push(e)}else e.planned=!e.planned;if(e.planned){ui.tab="archive";ui.mode="collections";ui.folder="Хочу посмотреть";ui.id=id;ui.open=true}else{ui.open=true}save();render();notify(e.planned?"Добавлен в планы":"Убран из планов")}
+function resetSearch(){ui.query="";ui.searchOpen=false;ui.filterOpen=false;ui.genre="";ui.sort="default";ui.open=false;ui.activeView=null}
+let searchTimer;
+root.addEventListener("click",event=>{
+ const button=event.target.closest("button");if(!button)return;haptic();const d=button.dataset;
+ if(d.tab){goTab(d.tab);return}
+ if(d.date){ui.date=d.date;render();return}
+ if(d.film){ui.id=d.film;ui.activeView=Number(d.view)||null;ui.tab="collection";ui.open=true;render();return}
+ if(d.dvd){if(ui.id===d.dvd){ui.open=true;render()}else select(d.dvd);return}
+ if(d.pick){ui.id=d.pick;ui.open=true;ui.tab="archive";ui.folder="Хочу посмотреть";ui.mode="collections";resetSearch();ui.open=true;render();return}
+ if(d.folder){ui.folder=d.folder;ui.id=null;resetSearch();render();return}
+ if(d.mode){ui.mode=d.mode;render();return}
+ if(d.assign){let e=entry(ui.id);if(e){e.folders=e.folders||[];e.folders=e.folders.includes(d.assign)?e.folders.filter(x=>x!==d.assign):[...e.folders,d.assign];save();render()}return}
+ if(!d.action)return;
+ switch(d.action){
+ case "month-prev":monthMove(-1);break;
+ case "month-next":monthMove(1);break;
+ case "folder-back":ui.folder=null;resetSearch();break;
+ case "search-toggle":ui.searchOpen=!ui.searchOpen;ui.open=false;break;
+ case "filter-toggle":ui.filterOpen=!ui.filterOpen;ui.open=false;break;
+ case "open-case":ui.open=true;break;
+ case "close-case":ui.open=false;ui.activeView=null;break;
+ case "shelf-prev":case "shelf-next":{const a=shelfItems(),i=a.findIndex(x=>x.id===ui.id),step=d.action==="shelf-next"?1:-1;select(a[(i+step+a.length)%a.length].id);return}
+ case "watch":addWatch(ui.id,document.querySelector("#newDate")?.value||today());return;
+ case "rewatch":addWatch(ui.id,today());return;
+ case "plan":addPlan(ui.id);return;
+ case "remove-view":{const e=entry(ui.id),v=ui.activeView?e?.views.find(x=>x.created===ui.activeView):e?.views.at(-1);if(e&&v&&window.confirm("Удалить просмотр этого фильма?")){e.views=e.views.filter(x=>x!==v);ui.activeView=null;if(!e.views.length&&!e.planned)state.entries=state.entries.filter(x=>x!==e);ui.open=false;save()}break}
+ case "create-folder":{const name=document.querySelector("#folderName")?.value.trim();if(name&&name.length<=50&&!state.folders.includes(name)){state.folders.push(name);save()}else notify("Введите новое название до 50 символов");break}
+ }
+ render();
+ if(d.action==="search-toggle"&&ui.searchOpen)document.querySelector("#shelfSearch")?.focus();
+});
+root.addEventListener("input",event=>{
+ const t=event.target;
+ if(t.id==="rating"){document.querySelector("#scoreValue").textContent=t.value;return}
+ if(t.id==="addSearch"){ui.addQuery=t.value;const f=catalog.filter(m=>(m.title+" "+m.original).toLowerCase().includes(t.value.toLowerCase()));document.querySelector("#addResults").innerHTML=f.map(m=>'<button class="result-row" data-pick="'+m.id+'">'+photo(m)+'<span class="grow"><strong>'+esc(m.title)+'</strong><span class="muted small" style="display:block">'+m.year+' · '+esc(m.genres.join(", "))+'</span></span>'+svg("right")+'</button>').join("");return}
+ if(t.id==="shelfSearch"){
+  ui.query=t.value;clearTimeout(searchTimer);
+  const target=shelfItems().find(m=>(m.title+" "+m.original).toLowerCase().includes(ui.query.trim().toLowerCase()));
+  const hint=document.querySelector("#shelfHint");
+  if(hint)hint.textContent=ui.query?(target?"Найден: "+target.title:"Ничего не найдено"):"";
+  if(ui.query.trim()&&target)searchTimer=setTimeout(()=>{ui.id=target.id;ui.open=false;render();centerShelf(true);setTimeout(()=>{if(ui.id===target.id){ui.open=true;render()}},600)},500);
+ }
+});
+root.addEventListener("change",event=>{
+ const t=event.target;
+ if(t.id==="genreFilter"){ui.genre=t.value;ui.open=false;render();return}
+ if(t.id==="sortFilter"){ui.sort=t.value;ui.open=false;render();return}
+ if(["rating","note","viewDate"].includes(t.id)){
+  const e=entry(ui.id),v=ui.activeView?e?.views.find(x=>x.created===ui.activeView):e?.views.at(-1);
+  if(!v)return;
+  if(t.id==="rating")v.rating=Number(t.value);
+  if(t.id==="note")v.note=t.value.slice(0,2500);
+  if(t.id==="viewDate"){if(!/^\d{4}-\d{2}-\d{2}$/.test(t.value))return;v.date=t.value}
+  save();notify("Сохранено");return;
+ }
+});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")save()});
+render();load();
+})();
