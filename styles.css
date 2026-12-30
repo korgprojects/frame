@@ -18,3 +18,31 @@ html:has(.calendar),body:has(.calendar){height:100%;overflow:hidden;overscroll-b
 #app:has(.calendar) .history-item{padding:7px 0}
 #app:has(.calendar) .history-item img{width:38px}
 #app:has(.calendar) .history-item svg{width:18px;height:18px;flex:none}
+
+/* Mobile film layout */
+.result-row,.history-item{min-width:0;gap:12px;padding:9px 0}
+.result-row img{display:block;width:46px;height:69px;flex:0 0 46px}
+.result-row .grow{display:block;min-width:0;overflow-wrap:anywhere}
+.result-row strong{font-size:15px;line-height:1.3}
+.result-row .small{margin-top:4px;line-height:1.35}
+.result-row svg,.history-item svg{width:18px;height:18px;flex:0 0 18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;color:var(--muted)}
+.film-detail{min-width:0;margin:8px 0 20px}
+.film-detail .disc{width:min(58vw,220px);margin:18px auto 24px}
+.film-detail .movie-title{overflow-wrap:anywhere}
+.film-detail .film-meta{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin:16px 0}
+.film-detail .imdb{font-size:23px}
+.film-description{font-size:14px;line-height:1.6;color:#d0d0d4;overflow-wrap:anywhere}
+.panel{min-width:0;max-width:100%;overflow:hidden}
+.panel .toolbar{gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.panel .toolbar .field-label{margin-top:0}
+.panel .subtle-button{font-size:12px}
+input[type=date]{display:block;min-width:0;max-width:100%;appearance:none;-webkit-appearance:none;min-height:44px}
+input[type=date]::-webkit-date-and-time-value{text-align:left;min-width:0}
+.rating{display:block;max-width:100%;margin:12px 0}
+textarea{display:block;min-width:0;max-width:100%;resize:vertical}
+.shelf{padding:24px 0;min-height:260px;gap:8px}
+.shelf:before,.shelf:after{flex:0 0 max(0px,calc((100% - 148px)/2 - 8px))}
+.dvd.selected{height:238px;transform:rotateZ(-1deg)}
+.cover{display:flex;flex-direction:column;align-items:stretch}
+.cover img{display:block;flex:1 1 0;min-height:0;height:0;width:100%;object-fit:contain;background:#151518}
+.cover-label{display:flex;align-items:center;justify-content:center;flex:0 0 16px;line-height:1;white-space:nowrap}
