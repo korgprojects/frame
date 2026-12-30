@@ -4,6 +4,7 @@ const tg=window.Telegram&&window.Telegram.WebApp;
 if(tg){try{tg.ready();tg.expand();tg.setHeaderColor("#09090b");tg.setBackgroundColor("#09090b")}catch(e){}}
 const catalog=window.FRAME_CATALOG||[];
 const byId=id=>catalog.find(m=>m.id===id);
+function mergeMovie(m){const i=catalog.findIndex(x=>x.id===m.id);if(i<0)catalog.push(m);else catalog[i]=m;}
 const root=document.getElementById("app");
 const imgBase="https://image.tmdb.org/t/p/w500";
 const icons={
@@ -40,6 +41,7 @@ async function load(){
    const json=localStorage.getItem("frame_state_v2");if(json)state=JSON.parse(json);
   }
   if(!Array.isArray(state.entries))state.entries=[];
+  for(const e of state.entries)if(e.movie&&e.movie.id===e.id)mergeMovie(e.movie);
   if(!Array.isArray(state.folders))state.folders=["Хочу посмотреть"];
  }catch(err){console.error("Storage read",err);notify("Не удалось загрузить сохранённые данные")}
  render();
@@ -56,7 +58,7 @@ async function persist(snapshot){
  await set("frame_"+bank+"_count",String(chunks.length));
  await set("frame_active_bank",bank);
 }
-function save(){const snapshot=JSON.parse(JSON.stringify(state));savedQueue=savedQueue.catch(()=>{}).then(()=>persist(snapshot)).catch(e=>{console.error("Storage write",e);notify("Не получилось сохранить — проверь Telegram")});return savedQueue}
+function save(){for(const e of state.entries){const m=byId(e.id);if(m)e.movie=m;}const snapshot=JSON.parse(JSON.stringify(state));savedQueue=savedQueue.catch(()=>{}).then(()=>persist(snapshot)).catch(e=>{console.error("Storage write",e);notify("Не получилось сохранить — проверь Telegram")});return savedQueue}
 const entry=id=>state.entries.find(e=>e.id===id);
 const viewed=e=>!!(e&&e.views&&e.views.length);
 const watched=()=>state.entries.filter(viewed).map(e=>byId(e.id)).filter(Boolean);
@@ -85,7 +87,7 @@ function shelfItems(){let a=ui.tab==="collection"?watched():planned().filter(m=>
 function showCase(movie){
  const e=entry(movie.id),v=ui.activeView?e?.views?.find(x=>x.created===ui.activeView):e?.views?.at(-1);
  const dvd='<div class="disc" style="background-color:'+esc(movie.color)+';background-image:url('+imgBase+esc(movie.backdrop||movie.poster)+')"></div>';
- return '<div class="case"><div class="case-leaf"><span class="eyebrow">'+movie.year+' · DVD</span><h3>'+esc(movie.original.toUpperCase())+'</h3><span class="eyebrow">IMDb (демо)</span><div class="imdb">'+esc(movie.imdb)+'<span class="muted small"> / 10</span></div><p>'+esc(movie.genres.join(" · "))+'</p><p>'+esc(movie.description)+'</p><span class="eyebrow" style="margin-top:auto">FRAME. / FILM ARCHIVE</span></div><div class="hinge"></div><div class="case-tray">'+dvd+'</div></div><div class="movie-title">'+esc(movie.title)+'</div><p class="center muted small">'+esc(movie.original)+' · '+movie.year+'</p><button class="secondary" data-action="close-case">Закрыть упаковку</button>'+(v?'<div class="panel"><div class="toolbar"><div><span class="field-label">МОЯ ОЦЕНКА</span><strong style="font-size:30px" id="scoreValue">'+v.rating+'</strong><span class="muted"> / 10</span></div><button class="subtle-button" data-action="rewatch">+ Повторный просмотр</button></div><input class="rating" type="range" min="1" max="10" value="'+v.rating+'" id="rating" aria-label="Личная оценка"><label class="field-label" for="viewDate">Дата просмотра</label><input type="date" id="viewDate" value="'+esc(v.date)+'"><label class="field-label" for="note">Заметки</label><textarea id="note" rows="3" placeholder="Что запомнилось?">'+esc(v.note||"")+'</textarea><button class="subtle-button muted" data-action="remove-view">Удалить этот просмотр</button></div>':'<div class="panel"><label class="field-label" for="newDate">Дата просмотра</label><input id="newDate" type="date" value="'+today()+'"><button class="primary" data-action="watch" style="margin-top:12px">✓ Отметить просмотренным</button><button class="secondary" data-action="plan" style="margin-top:9px">'+(e?.planned?"Убрать из планов":"Добавить в планы")+'</button></div>')+(e&&e.planned&&state.folders.length>1?'<div class="panel"><div class="muted small">Подборки</div>'+state.folders.filter(x=>x!=="Хочу посмотреть").map(x=>'<button class="chip '+((e.folders||[]).includes(x)?"on":"")+'" data-assign="'+esc(x)+'">'+esc(x)+'</button>').join("")+'</div>':"");
+ return '<div class="case"><div class="case-leaf"><span class="eyebrow">'+movie.year+' · DVD</span><h3>'+esc(movie.original.toUpperCase())+'</h3><span class="eyebrow">'+(movie.source==="tmdb"?"TMDB":"IMDb (демо)")+'</span><div class="imdb">'+esc(movie.imdb)+'<span class="muted small"> / 10</span></div><p>'+esc(movie.genres.join(" · "))+'</p><p>'+esc(movie.description)+'</p><span class="eyebrow" style="margin-top:auto">FRAME. / FILM ARCHIVE</span></div><div class="hinge"></div><div class="case-tray">'+dvd+'</div></div><div class="movie-title">'+esc(movie.title)+'</div><p class="center muted small">'+esc(movie.original)+' · '+movie.year+'</p><button class="secondary" data-action="close-case">Закрыть упаковку</button>'+(v?'<div class="panel"><div class="toolbar"><div><span class="field-label">МОЯ ОЦЕНКА</span><strong style="font-size:30px" id="scoreValue">'+v.rating+'</strong><span class="muted"> / 10</span></div><button class="subtle-button" data-action="rewatch">+ Повторный просмотр</button></div><input class="rating" type="range" min="1" max="10" value="'+v.rating+'" id="rating" aria-label="Личная оценка"><label class="field-label" for="viewDate">Дата просмотра</label><input type="date" id="viewDate" value="'+esc(v.date)+'"><label class="field-label" for="note">Заметки</label><textarea id="note" rows="3" placeholder="Что запомнилось?">'+esc(v.note||"")+'</textarea><button class="subtle-button muted" data-action="remove-view">Удалить этот просмотр</button></div>':'<div class="panel"><label class="field-label" for="newDate">Дата просмотра</label><input id="newDate" type="date" value="'+today()+'"><button class="primary" data-action="watch" style="margin-top:12px">✓ Отметить просмотренным</button><button class="secondary" data-action="plan" style="margin-top:9px">'+(e?.planned?"Убрать из планов":"Добавить в планы")+'</button></div>')+(e&&e.planned&&state.folders.length>1?'<div class="panel"><div class="muted small">Подборки</div>'+state.folders.filter(x=>x!=="Хочу посмотреть").map(x=>'<button class="chip '+((e.folders||[]).includes(x)?"on":"")+'" data-assign="'+esc(x)+'">'+esc(x)+'</button>').join("")+'</div>':"");
 }
 function shelf(){
  const items=shelfItems();
@@ -102,9 +104,31 @@ function shelf(){
  if(m){const e=entry(m.id),v=e?.views?.at(-1);content+='<div class="movie-title">'+esc(m.title)+'</div><div class="center muted small">'+esc(m.original)+' · '+m.year+'</div><p class="center small">'+(v?"★ "+v.rating+"/10":"В планах")+'</p><div class="shelf-nav">'+round("left","shelf-prev","Предыдущий диск")+'<button class="subtle-button" data-action="open-case">Открыть DVD</button>'+round("right","shelf-next","Следующий диск")+'</div>'}
  return content;
 }
+const endpoint=window.FRAME_TMDB_ENDPOINT||"";
+const genreNames={28:"Боевик",12:"Приключения",16:"Мультфильм",35:"Комедия",80:"Криминал",99:"Документальный",18:"Драма",10751:"Семейный",14:"Фэнтези",36:"История",27:"Ужасы",10402:"Музыка",9648:"Детектив",10749:"Мелодрама",878:"Фантастика",53:"Триллер",10752:"Военный",37:"Вестерн"};
+function rows(movies){return movies.map(m=>'<button class="result-row" data-pick="'+esc(m.id)+'">'+photo(m)+'<span class="grow"><strong>'+esc(m.title)+'</strong><span class="muted small" style="display:block">'+esc(m.year)+' · '+esc(m.genres.join(", "))+'</span></span>'+svg("right")+'</button>').join("")}
+function localResults(q){return catalog.filter(m=>(m.title+" "+m.original).toLowerCase().includes(q.toLowerCase()))}
+let remoteTimer,remoteSeq=0;
+function searchRemote(q){
+ clearTimeout(remoteTimer);const seq=++remoteSeq;
+ const target=document.querySelector("#addResults");if(!target)return;
+ target.innerHTML=rows(localResults(q));
+ if(!endpoint||q.trim().length<2)return;
+ remoteTimer=setTimeout(async()=>{
+ try{
+ const response=await fetch(endpoint.replace(/\/$/,"")+"/search?q="+encodeURIComponent(q.trim()));
+ if(!response.ok)throw Error("Search unavailable");
+ const data=await response.json();
+ if(seq!==remoteSeq||ui.tab!=="add"||ui.addQuery!==q)return;
+ const path=v=>typeof v==="string"&&/^\/[a-zA-Z0-9_.-]+$/.test(v)?v:"";
+ const movies=(data.results||[]).filter(x=>Number.isSafeInteger(x.id)).map(x=>({id:"tmdb:"+x.id,title:String(x.title||x.original_title||""),original:String(x.original_title||x.title||""),year:Number(String(x.release_date||"").slice(0,4))||0,genres:(x.genre_ids||[]).map(id=>genreNames[id]).filter(Boolean),imdb:Number(x.vote_count)>0?Number(x.vote_average).toFixed(1):"—",source:"tmdb",color:"#555761",poster:path(x.poster_path),backdrop:path(x.backdrop_path),description:String(x.overview||"Описание пока отсутствует.")}));
+ movies.forEach(mergeMovie);
+ const el=document.querySelector("#addResults");if(el)el.innerHTML=movies.length?rows(movies):'<p class="muted">Фильмы не найдены.</p>';
+ }catch(e){if(seq===remoteSeq&&ui.tab==="add"){const el=document.querySelector("#addResults");if(el)el.innerHTML=rows(localResults(q))+'<p class="muted">TMDB временно недоступен.</p>'}}
+ },350);
+}
 function add(){
- const found=catalog.filter(m=>(m.title+" "+m.original).toLowerCase().includes(ui.addQuery.toLowerCase()));
- return '<h1>Добавить фильм</h1><input class="search-field" id="addSearch" placeholder="Поиск по названию" autocomplete="off" value="'+esc(ui.addQuery)+'"><p class="muted small">Демонстрационный каталог. Подключение полного поиска TMDB — следующий этап.</p><div id="addResults">'+found.map(m=>'<button class="result-row" data-pick="'+m.id+'">'+photo(m)+'<span class="grow"><strong>'+esc(m.title)+'</strong><span class="muted small" style="display:block">'+m.year+' · '+esc(m.genres.join(", "))+'</span><span class="muted small">IMDb (демо): '+m.imdb+'</span></span>'+svg("right")+'</button>').join("")+'</div>';
+ return '<h1>Добавить фильм</h1><input class="search-field" id="addSearch" placeholder="Поиск по названию" autocomplete="off" value="'+esc(ui.addQuery)+'"><p class="muted small">'+(endpoint?'Поиск TMDB · This product uses the TMDB API but is not endorsed or certified by TMDB.':'Демонстрационный каталог. TMDB ожидает подключения.')+'</p><div id="addResults">'+rows(localResults(ui.addQuery))+'</div>';
 }
 function render(){
  root.innerHTML='<header class="top"><div class="brand">frame.</div><div class="eyebrow">ЛИЧНЫЙ КИНОАРХИВ</div></header><main id="main">'+(ui.tab==="diary"?diary():ui.tab==="collection"?shelf():ui.tab==="archive"?(ui.folder?shelf():archiveFolders()):ui.tab==="detail"?showCase(byId(ui.id)):add())+'</main><nav class="nav" aria-label="Разделы">'+[["diary","calendar","Дневник"],["collection","disc","Коллекция"],["add","plus","Добавить"],["archive","folder","Архив"]].map(([key,icon,label])=>'<button class="'+(ui.tab===key?"active":"")+'" data-tab="'+key+'" title="'+label+'" aria-label="'+label+'">'+(key==="add"?'<span class="add-icon">'+svg(icon)+'</span>':svg(icon))+'</button>').join("")+'</nav>';
@@ -135,7 +159,7 @@ root.addEventListener("click",event=>{
  case "search-toggle":ui.searchOpen=!ui.searchOpen;ui.open=false;break;
  case "filter-toggle":ui.filterOpen=!ui.filterOpen;ui.open=false;break;
  case "open-case":ui.open=true;break;
- case "close-case":ui.open=false;ui.activeView=null;break;
+ case "close-case":if(ui.tab==="detail"){goTab("add");return}ui.open=false;ui.activeView=null;break;
  case "shelf-prev":case "shelf-next":{const a=shelfItems(),i=a.findIndex(x=>x.id===ui.id),step=d.action==="shelf-next"?1:-1;select(a[(i+step+a.length)%a.length].id);return}
  case "watch":addWatch(ui.id,document.querySelector("#newDate")?.value||today());return;
  case "rewatch":addWatch(ui.id,today());return;
@@ -149,7 +173,7 @@ root.addEventListener("click",event=>{
 root.addEventListener("input",event=>{
  const t=event.target;
  if(t.id==="rating"){document.querySelector("#scoreValue").textContent=t.value;return}
- if(t.id==="addSearch"){ui.addQuery=t.value;const f=catalog.filter(m=>(m.title+" "+m.original).toLowerCase().includes(t.value.toLowerCase()));document.querySelector("#addResults").innerHTML=f.map(m=>'<button class="result-row" data-pick="'+m.id+'">'+photo(m)+'<span class="grow"><strong>'+esc(m.title)+'</strong><span class="muted small" style="display:block">'+m.year+' · '+esc(m.genres.join(", "))+'</span></span>'+svg("right")+'</button>').join("");return}
+ if(t.id==="addSearch"){ui.addQuery=t.value;searchRemote(t.value);return}
  if(t.id==="shelfSearch"){
   ui.query=t.value;clearTimeout(searchTimer);
   const target=shelfItems().find(m=>(m.title+" "+m.original).toLowerCase().includes(ui.query.trim().toLowerCase()));
