@@ -1,1 +1,1 @@
-window.FRAME_TMDB_ENDPOINT = ""; // HTTPS Worker URL, without trailing slash. Never put API tokens here.
+window.FRAME_TMDB_ENDPOINT = "https://frame-api.kimmuerte-2ca.workers.dev";
